@@ -95,6 +95,40 @@ final class CameraInputTests: XCTestCase {
     }
 
     @MainActor
+    func testDoubleClickTakesPrecedenceOverSingleClick() throws {
+        var doubleTaps = [CGPoint]()
+        let view = CameraInputView(input: CameraInput(
+            drag: { _, _ in XCTFail("A click should not move the camera") },
+            doubleTap: { doubleTaps.append($0) },
+            tap: { _ in XCTFail("A double-click should not also select the model") }
+        ))
+        view.frame.size = CGSize(width: 100, height: 100)
+        let point = CGPoint(x: 20, y: 70)
+
+        for count in 1 ... 4 {
+            view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, clickCount: count))
+            view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, clickCount: count))
+        }
+
+        XCTAssertEqual(doubleTaps, [CGPoint(x: 20, y: 30), CGPoint(x: 20, y: 30)])
+    }
+
+    @MainActor
+    func testSingleClickStillSelectsWhenDoubleClickIsEnabled() async throws {
+        let selected = expectation(description: "Single click after the double-click interval")
+        let view = CameraInputView(input: CameraInput(
+            drag: { _, _ in XCTFail("A click should not move the camera") },
+            doubleTap: { _ in XCTFail("A single click should not zoom") },
+            tap: { _ in selected.fulfill() }
+        ))
+
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: .zero))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: .zero))
+
+        await fulfillment(of: [selected], timeout: NSEvent.doubleClickInterval + 1)
+    }
+
+    @MainActor
     func testDragPastClickThresholdIncludesMovementSinceMouseDown() async throws {
         var drags = [Drag]()
         let view = CameraInputView(input: CameraInput(
@@ -176,10 +210,10 @@ final class CameraInputTests: XCTestCase {
         return try XCTUnwrap(NSEvent(cgEvent: event))
     }
 
-    private func mouseEvent(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+    private func mouseEvent(_ type: NSEvent.EventType, at point: CGPoint, clickCount: Int = 1) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1
         ))
     }
 
